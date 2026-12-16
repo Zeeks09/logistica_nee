@@ -762,7 +762,7 @@ input,select,textarea{width:100%;min-height:44px;border:2px solid var(--line);bo
 </header>
 
 <main class="wrap">
-<nav><button data-v="pedidos" aria-current="page">Pedidos</button><button data-v="prod">Producción</button><button data-v="rep">Reparto</button><button data-v="cli">Clientes</button><button data-v="num">Números</button><button data-v="stk">Stock</button></nav>
+<nav><button data-v="pedidos" aria-current="page">Pedidos</button><button data-v="prod">Producción</button><button data-v="rep">Reparto</button><button data-v="cli">Clientes</button><button data-v="num">Números</button><button data-v="stk">Stock</button><button data-v="gas">Gastos</button></nav>
 <section id="v-pedidos" class="view on">
 <div class="big"><button class="add" id="nuevo">+ NUEVO PEDIDO</button></div>
 <div class="big" style="justify-content:flex-end;margin-top:-6px"><button class="ghost" id="mover" style="min-height:40px;font-size:14px">Pasar este turno a otro día</button></div>
@@ -798,6 +798,27 @@ input,select,textarea{width:100%;min-height:44px;border:2px solid var(--line);bo
 <h2>PLATOS DE FONDO MÁS PEDIDOS</h2><div class="card" id="nop"></div>
 <h2>TURNO Y PAGO</h2><div class="card" id="ntp"></div>
 </section>
+<section id="v-gas" class="view">
+<div class="big"><button class="add" id="gnew">+ CARGAR GASTO O TICKET</button></div>
+<div class="seg" id="gper" role="group" aria-label="Período" style="flex-wrap:wrap;margin-bottom:8px"><button data-p="hoy" aria-pressed="false">Hoy</button><button data-p="sem" aria-pressed="false">Esta semana</button><button data-p="mes" aria-pressed="true">Este mes</button><button data-p="todo" aria-pressed="false">Todo</button></div>
+<div class="two" style="margin-bottom:12px"><div><label for="gd" style="color:#cfe0d8">Desde</label><input type="date" id="gd"></div><div><label for="gh" style="color:#cfe0d8">Hasta</label><input type="date" id="gh"></div></div>
+<div class="kpis" id="gk"></div>
+<h2>EN QUÉ SE GASTA</h2><div class="card" id="gcat"></div>
+<h2>DETALLE</h2><div class="card" id="gsub"></div>
+<h2>TICKETS Y GASTOS</h2><div id="glist"></div>
+</section>
+<dialog id="dgas"><form id="fgas"><h2 id="gtit">CARGAR GASTO</h2>
+<div class="two"><div><label for="gfe">Fecha</label><input type="date" id="gfe" required></div><div><label for="gqu">Quién pagó</label><select id="gqu"><option>Ezequiel</option><option>Richard</option><option>Caja de Barda</option></select></div></div>
+<div class="two"><div><label for="gca">Categoría</label><select id="gca"></select></div><div><label for="gsu">Qué</label><select id="gsu"></select></div></div>
+<label for="gmo">Monto ($)</label><input id="gmo" type="number" min="0" inputmode="numeric" required>
+<div class="two"><div><label for="gde">Detalle</label><input id="gde" placeholder="Ej.: 3 kg, 2 cajas de 50"></div><div><label for="gpr">Dónde</label><input id="gpr" list="provs" placeholder="Ej.: La Anónima"></div></div>
+<datalist id="provs"></datalist>
+<label for="gfo">Foto o PDF del ticket</label><input id="gfo" type="file" accept="image/*,application/pdf">
+<div class="note" id="gfoi"></div>
+<div class="note">Si un ticket tiene cosas de varias categorías, cargá un gasto por categoría con la misma foto, o cargalo entero en la principal.</div>
+<div class="acts"><button type="button" class="out" id="gno">Cancelar</button><button class="add" type="submit" id="gok">GUARDAR</button></div>
+</form></dialog>
+<dialog id="dfoto"><div style="padding:12px"><div class="ch" style="margin-bottom:8px"><b id="ftt"></b><button class="out" id="fcl">Cerrar</button></div><div id="fimg"></div></div></dialog>
 <section id="v-stk" class="view">
 <div class="big"><button class="add" id="smat">+ MATERIAL</button></div>
 <div class="note" style="color:#cfe0d8;margin:-4px 0 12px">El stock baja solo con cada pedido cargado. Cuando compren, tocá "Compra". Si el número no coincide con lo que hay en la cocina, tocá "Contar" y poné lo que hay.</div>
@@ -1010,6 +1031,52 @@ $('#ruta').onclick=async()=>{
   }catch(e){$('#rlist').innerHTML='<div class="note">No se pudo armar el recorrido. Probá de nuevo en un rato.</div>'}
   finally{$('#ruta').disabled=false}
 };
+// ---------- Gastos
+const CATS={'Carne':['Carne vacuna','Carne picada','Otra'],'Pollo':['Pechuga','Pata y muslo','Pollo entero','Otro'],
+ 'Verduras':['Rúcula','Lechuga','Tomate','Tomate cherry','Zanahoria','Remolacha','Pepino','Choclo','Palta','Batata','Papa','Calabaza','Cebolla','Morrón','Berenjena','Otra'],
+ 'Legumbres y granos':['Lentejas','Garbanzos','Arroz','Otro'],'Huevos y lácteos':['Huevos','Queso','Yogur','Otro'],
+ 'Almacén':['Semillas','Harina','Especias','Otro'],'Aderezos':['Sal','Aceite','Limón','Otro'],
+ 'Packaging':['Bowls de ensalada','Recipientes de menú','Diperos','Cajas de sorrentinos','Cubiertos','Bolsas','Otro'],
+ 'Gráfica':['Stickers','Packaging impreso','Otro'],'Vehículo':['Seguro','Patente','Service','Cubiertas','Lavado','Otro'],
+ 'Cocina y servicios':['Gas','Luz','Agua','Limpieza','Alquiler','Otro'],'Otros':['Comisiones de cobro','Publicidad','Monotributo','Otro']};
+let gastos=[],gEdit=null,gFoto=undefined;
+$('#gca').innerHTML=Object.keys(CATS).map(c=>`<option>${esc(c)}</option>`).join('');
+const fillSub=v=>{$('#gsu').innerHTML=CATS[$('#gca').value].map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('')};
+$('#gca').onchange=()=>fillSub();
+function gPer(k){const d=new Date();let a=new Date(d);if(k==='sem')a.setDate(d.getDate()-((d.getDay()+6)%7));else if(k==='mes')a=new Date(d.getFullYear(),d.getMonth(),1);else if(k==='todo')a=new Date(2026,10,1);
+  $('#gd').value=iso(a);$('#gh').value=iso(d);document.querySelectorAll('#gper button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===k));loadGas()}
+document.querySelectorAll('#gper button').forEach(b=>b.onclick=()=>gPer(b.dataset.p));
+['#gd','#gh'].forEach(x=>$(x).addEventListener('change',()=>{document.querySelectorAll('#gper button').forEach(b=>b.setAttribute('aria-pressed','false'));loadGas()}));
+async function loadGas(){const a=$('#gd').value,h=$('#gh').value;if(!a||!h)return;$('#gk').innerHTML='<div class="note" style="color:#cfe0d8">Cargando…</div>';
+  let R=[],K=[];try{[gastos,R,K]=await Promise.all([rpc('barda_gastos_rango',{p_desde:a,p_hasta:h}),rpc('barda_rango',{p_desde:a,p_hasta:h}),rpc('barda_recorridos_rango',{p_desde:a,p_hasta:h})]);gastos=gastos||[]}catch(e){$('#gk').innerHTML='<div class="note" style="color:#cfe0d8">No se pudieron cargar los gastos.</div>';return}
+  const ven=(R||[]).reduce((x,o)=>x+(+o.total||0),0),km=(K||[]).reduce((x,r)=>x+(+r.km||0),0);
+  const nafta=km*(+$('#lts').value||0)/100*(+$('#pls').value||0);
+  const cat={},sub={};let tot=0;gastos.forEach(g=>{const m=+g.monto||0;tot+=m;cat[g.categoria]=(cat[g.categoria]||0)+m;const k=g.categoria+' · '+g.sub;sub[k]=(sub[k]||0)+m});
+  if(nafta>0)cat['Nafta del reparto ('+km.toFixed(1).replace('.',',')+' km)']=nafta;
+  const res=ven-tot-nafta;
+  $('#gk').innerHTML=[['Vendido',money(ven)],['Gastos cargados',money(tot)],['Nafta del reparto',money(nafta)],['Resultado',money(res),1],['Margen',ven?Math.round(res/ven*100)+'%':'—'],['Tickets',gastos.length]].map(([x,y,c])=>`<div class="kpi ${c?'acc':''}"><span>${x}</span><b>${y}</b></div>`).join('');
+  $('#gcat').innerHTML=bars(Object.entries(cat).sort((x,y)=>y[1]-x[1]).map(([k,v])=>[k,v,ven?Math.round(v/ven*100)+'% de lo vendido':'']),money);
+  $('#gsub').innerHTML=bars(Object.entries(sub).sort((x,y)=>y[1]-x[1]).slice(0,20).map(([k,v])=>[k.split(' · ')[1],v,k.split(' · ')[0]]),money,'g');
+  $('#provs').innerHTML=[...new Set(gastos.map(g=>g.proveedor).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
+  $('#glist').innerHTML=gastos.length?gastos.map(g=>`<article class="card" data-g="${esc(g.id)}"><div class="ch"><div class="who"><b>${esc(g.sub)} <small style="display:inline;color:var(--mut)">· ${esc(g.categoria)}</small></b><small>${dmy(g.fecha)} · ${esc(g.quien)}${g.proveedor?' · '+esc(g.proveedor):''}</small>${g.detalle?`<small>${esc(g.detalle)}</small>`:''}</div><div class="tot">${money(g.monto)}</div></div>
+<div class="row" style="justify-content:flex-end">${g.tiene_foto?'<button class="mini" data-a="ver" style="color:var(--g);font-weight:800">Ver ticket</button>':'<span class="note">Sin ticket</span>'}<button class="mini" data-a="edit">Editar</button><button class="mini" data-a="del">Borrar</button></div></article>`).join(''):'<div class="empty">No hay gastos cargados en este período.</div>'}
+function gOpen(g){gEdit=g?g.id:null;gFoto=undefined;$('#gtit').textContent=g?'EDITAR GASTO':'CARGAR GASTO';$('#gfe').value=g?.fecha||today();$('#gqu').value=g?.quien||ls.get('barda-quien')||'Ezequiel';
+  $('#gca').value=g?.categoria||'Verduras';fillSub(g?.sub);$('#gmo').value=g?.monto??'';$('#gde').value=g?.detalle||'';$('#gpr').value=g?.proveedor||'';$('#gfo').value='';$('#gfoi').textContent=g?.tiene_foto?'Ya tiene ticket. Si subís otro, lo reemplaza.':'';$('#dgas').showModal()}
+$('#gnew').onclick=()=>gOpen();$('#gno').onclick=()=>$('#dgas').close();
+function shrink(file){return new Promise((ok,no)=>{if(file.type==='application/pdf'){if(file.size>1.5e6)return no(new Error('pdf'));const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file);return}
+  const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const sc=Math.min(1,1400/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.72))};img.onerror=no;img.src=u})}
+$('#gfo').addEventListener('change',async()=>{const f=$('#gfo').files[0];if(!f)return;$('#gfoi').textContent='Preparando el archivo…';try{gFoto=await shrink(f);$('#gfoi').textContent='Ticket listo ('+Math.round(gFoto.length*.75/1024)+' KB).'}catch(e){gFoto=undefined;$('#gfo').value='';$('#gfoi').textContent='No se pudo usar ese archivo. Si es un PDF, que pese menos de 1,5 MB, o sacale una foto.'}});
+$('#fgas').addEventListener('submit',async e=>{e.preventDefault();ls.set('barda-quien',$('#gqu').value);$('#gok').disabled=true;
+  const p={fecha:$('#gfe').value,quien:$('#gqu').value,categoria:$('#gca').value,sub:$('#gsu').value,monto:+$('#gmo').value||0,detalle:$('#gde').value.trim(),proveedor:$('#gpr').value.trim()};
+  if(gFoto)p.foto=gFoto;if(gEdit)p.id=gEdit;
+  try{await rpc('barda_gasto_guardar',{p});$('#dgas').close();loadGas()}catch(err){setStatus('No se pudo guardar el gasto. Probá de nuevo.')}finally{$('#gok').disabled=false}});
+let gDel=null;
+$('#glist').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const g=gastos.find(x=>x.id===b.closest('article').dataset.g);if(!g)return;
+  if(b.dataset.a==='edit')gOpen(g);
+  if(b.dataset.a==='del'){if(b.dataset.ok){try{await rpc('barda_gasto_borrar',{p_id:g.id});loadGas()}catch(err){setStatus('No se pudo borrar.')}}else{b.dataset.ok=1;b.textContent='¿Seguro? Tocá de nuevo';b.style.color='#b3261e'}}
+  if(b.dataset.a==='ver'){$('#ftt').textContent=g.sub+' · '+money(g.monto);$('#fimg').innerHTML='<div class="note">Cargando…</div>';$('#dfoto').showModal();
+    try{const f=await rpc('barda_gasto_foto',{p_id:g.id});$('#fimg').innerHTML=f&&f.startsWith('data:application/pdf')?`<a href="${esc(f)}" download="ticket.pdf" class="add" style="display:block;text-align:center;padding:14px;border-radius:10px;text-decoration:none">ABRIR PDF</a>`:`<img src="${esc(f)}" alt="Ticket" style="max-width:100%;border-radius:10px">`}catch(err){$('#fimg').innerHTML='<div class="note">No se pudo cargar el ticket.</div>'}}});
+$('#fcl').onclick=()=>$('#dfoto').close();
 function start(){loadCli();$('#login').style.display='none';clearInterval(poll);load();poll=setInterval(()=>{if(!document.hidden&&!$('#dlg').open)load(true)},10000)}
 function logout(msg){clearInterval(poll);pin='';ls.set('barda-pin',null);docs=[];render();$('#login').style.display='flex';$('#lerr').textContent=msg||'';$('#pin').value=''}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&pin)load(true)});
@@ -1023,7 +1090,7 @@ $('#salir').onclick=()=>logout();
 
 $('#fecha').addEventListener('change',e=>{$('#rbox').style.display='none';lastRoute=null;fecha=e.target.value||today();docs=[];render();load()});
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{turno=b.dataset.t;ls.set('barda-turno',turno);render()});
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page');document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));if(b.dataset.v==='cli')loadCli();if(b.dataset.v==='num'&&!$('#nd').value)setPer('sem');else if(b.dataset.v==='num')loadNum();if(b.dataset.v==='stk')loadStk()});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page');document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));if(b.dataset.v==='cli')loadCli();if(b.dataset.v==='num'&&!$('#nd').value)setPer('sem');else if(b.dataset.v==='num')loadNum();if(b.dataset.v==='stk')loadStk();if(b.dataset.v==='gas'){if(!$('#gd').value)gPer('mes');else loadGas()}});
 
 function itRow(i={prod:'Plato de fondo',op:'',cant:1}){
   const d=document.createElement('div');d.className='it';
