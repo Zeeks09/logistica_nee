@@ -740,17 +740,21 @@ input,select,textarea{width:100%;min-height:44px;border:2px solid var(--line);bo
 #login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
 #login form{background:var(--card);border-radius:18px;width:min(380px,100%)}
 #login h1{color:var(--g);font-size:42px}#login h1 span{color:var(--or)}
-#login input{font-size:28px;letter-spacing:.3em;text-align:center;font-weight:800}
+#login .lk{background:none;border:0;color:var(--g);font-weight:700;text-decoration:underline;min-height:40px;padding:0;margin-top:6px}
 #lerr{color:#b3261e;font-weight:700;min-height:22px;margin-top:8px}
 </style>
 </head>
 <body>
 <div id="login"><form id="lfrm">
 <h1>BARDA <span>·</span> COMANDAS</h1>
-<label for="pin">Código de acceso</label>
-<input id="pin" inputmode="numeric" autocomplete="off" maxlength="12" required>
+<p id="lsub" style="margin:0 0 4px;color:var(--mut);font-weight:600">Entrá con tu mail.</p>
+<label for="lmail">Mail</label>
+<input id="lmail" type="email" autocomplete="username" required>
+<label for="lpass">Contraseña</label>
+<input id="lpass" type="password" autocomplete="current-password" minlength="8" required>
 <div id="lerr"></div>
-<div class="acts"><button class="add" type="submit">ENTRAR</button></div>
+<div class="acts"><button class="add" type="submit" id="lbtn">ENTRAR</button></div>
+<button type="button" class="lk" id="lmodo">Es la primera vez: crear mi contraseña</button>
 </form></div>
 
 <header class="wrap">
@@ -872,15 +876,20 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'$'+Math.round(+n||0).toLocaleString('es-AR');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-let clientes=[],pin='',docs=[],turno='Mediodía',fecha=today(),editId=null,poll=null,busy=false;
+let clientes=[],pin='',ses=null,modo='entrar',docs=[],turno='Mediodía',fecha=today(),editId=null,poll=null,busy=false;
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 $('#fecha').value=fecha;
 turno=ls.get('barda-turno')||turno;
 const setStatus=t=>$('#status').textContent=t;
 
+const AUTH='https://wyumpaadaahgvdoltqfi.supabase.co/auth/v1/';
+async function auth(path,body){const r=await fetch(AUTH+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.msg||j.error_description||j.message||j.error||'error');e.code=j.error_code||j.code||j.error||'';throw e}return j}
+function guardarSes(j){ses={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,mail:j.user?.email||ses?.mail};ls.set('barda-ses',JSON.stringify(ses))}
+async function token(){if(!ses)throw Object.assign(new Error('sin sesión'),{pin:true});
+  if(Date.now()>ses.exp-60000){try{guardarSes(await auth('token?grant_type=refresh_token',{refresh_token:ses.rt}))}catch(e){if(e.message==='Failed to fetch')throw e;throw Object.assign(new Error('sesión vencida'),{pin:true})}}return ses.at}
 async function rpc(fn,args){
-  const r=await fetch(URL_+fn,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({p_pin:pin,...args})});
-  if(!r.ok){const t=await r.text();const e=new Error(t);e.pin=/pin/.test(t);throw e}
+  const r=await fetch(URL_+fn,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+await token(),'Content-Type':'application/json'},body:JSON.stringify({p_pin:'',...args})});
+  if(!r.ok){const t=await r.text();const e=new Error(t);e.pin=/pin|JWT|jwt/.test(t)||r.status===401;throw e}
   const t=await r.text();return t?JSON.parse(t):null;
 }
 
@@ -913,7 +922,7 @@ async function load(quiet){
     if(f!==fecha)return;
     docs=rows||[];render();
     const h=new Date();setStatus('Al día · '+String(h.getHours()).padStart(2,'0')+':'+String(h.getMinutes()).padStart(2,'0')+' · se actualiza solo cada 10 s');
-  }catch(e){if(e.pin){logout('El código cambió o no es válido.')}else if(!quiet)setStatus('Sin conexión. Reintentando…');else setStatus('Sin conexión. Reintentando…')}
+  }catch(e){if(e.pin){logout('Tu sesión venció o tu mail no tiene acceso. Entrá de nuevo.')}else if(!quiet)setStatus('Sin conexión. Reintentando…');else setStatus('Sin conexión. Reintentando…')}
   finally{busy=false}
 }
 const dmy=f=>f?f.split('-').reverse().join('/'):'';
@@ -1088,13 +1097,28 @@ $('#reparto').addEventListener('click',async e=>{const b=e.target.closest('butto
   window.open('https://wa.me/'+waNum(o.tel)+'?text='+encodeURIComponent(txt),'_blank');
   if(b.dataset.w==='camino'&&o.estado!=='En camino'&&o.estado!=='Entregado'){o.estado='En camino';render();try{await rpc('barda_guardar',{p:{id:o.id,estado:'En camino'}})}catch(err){}}});
 function start(){loadCli();$('#login').style.display='none';clearInterval(poll);load();poll=setInterval(()=>{if(!document.hidden&&!$('#dlg').open)load(true)},10000)}
-function logout(msg){clearInterval(poll);pin='';ls.set('barda-pin',null);docs=[];render();$('#login').style.display='flex';$('#lerr').textContent=msg||'';$('#pin').value=''}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&pin)load(true)});
+function logout(msg){clearInterval(poll);if(ses&&!msg)fetch(AUTH+'logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+ses.at}}).catch(()=>{});ses=null;ls.set('barda-ses',null);ls.set('barda-pin',null);docs=[];render();$('#login').style.display='flex';$('#lerr').textContent=msg||'';$('#lpass').value=''}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ses)load(true)});
 
+function setModo(m){modo=m;$('#lbtn').textContent=m==='entrar'?'ENTRAR':'CREAR MI CONTRASEÑA';$('#lmodo').textContent=m==='entrar'?'Es la primera vez: crear mi contraseña':'Ya tengo contraseña: entrar';
+  $('#lsub').textContent=m==='entrar'?'Entrá con tu mail.':'Elegí una contraseña de 8 caracteres o más.';$('#lpass').autocomplete=m==='entrar'?'current-password':'new-password';$('#lerr').textContent=''}
+$('#lmodo').onclick=()=>setModo(modo==='entrar'?'crear':'entrar');
 $('#lfrm').addEventListener('submit',async e=>{
-  e.preventDefault();pin=$('#pin').value.trim();$('#lerr').textContent='Entrando…';
-  try{await rpc('barda_listar',{p_fecha:fecha});ls.set('barda-pin',pin);$('#lerr').textContent='';start()}
-  catch(err){pin='';$('#lerr').textContent=err.pin?'Código incorrecto.':'No hay conexión. Probá de nuevo.'}
+  e.preventDefault();const mail=$('#lmail').value.trim().toLowerCase(),pass=$('#lpass').value;$('#lbtn').disabled=true;$('#lerr').textContent=modo==='entrar'?'Entrando…':'Creando tu cuenta…';
+  try{
+    if(modo==='crear'){
+      const ok=await(await fetch(URL_+'barda_permitido',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({p_email:mail})})).json();
+      if(ok!==true){$('#lerr').textContent='Ese mail no tiene acceso a la app de Barda.';return}
+      const j=await auth('signup?redirect_to='+encodeURIComponent(location.origin+location.pathname),{email:mail,password:pass,data:{app:'barda'}});
+      if(!j.access_token){setModo('entrar');$('#lmail').value=mail;$('#lerr').textContent='Listo. Te llegó un mail para confirmar la cuenta: abrilo, tocá el link y después volvé acá y entrá con tu contraseña.';return}
+      guardarSes(j);
+    }else{guardarSes(await auth('token?grant_type=password',{email:mail,password:pass}))}
+    await rpc('barda_listar',{p_fecha:fecha});ls.set('barda-mail',mail);$('#lerr').textContent='';start()
+  }catch(err){
+    const m=(err.message||'')+' '+(err.code||'');
+    $('#lerr').textContent=err.pin?'Ese mail no tiene acceso a la app de Barda.':/not confirmed|email_not_confirmed/i.test(m)?'Todavía no confirmaste tu mail. Buscá el mail de confirmación (mirá en spam) y tocá el link.':/already|exists/i.test(m)?'Ese mail ya tiene cuenta: tocá "Ya tengo contraseña: entrar".':/Invalid login|invalid_credentials/i.test(m)?'Mail o contraseña incorrectos.':/password/i.test(m)?'La contraseña tiene que tener al menos 8 caracteres.':/Failed to fetch/i.test(m)?'No hay conexión. Probá de nuevo.':'No se pudo entrar: '+err.message;
+    if(err.pin){ses=null;ls.set('barda-ses',null)}
+  }finally{$('#lbtn').disabled=false}
 });
 $('#salir').onclick=()=>logout();
 
@@ -1160,7 +1184,9 @@ $('#fmv').addEventListener('submit',async e=>{e.preventDefault();const a=$('#mfe
     fecha=a;turno=t;$('#fecha').value=a;ls.set('barda-turno',t);docs=[];render();await load();setStatus(`Listo: ${n} comanda${n==1?'':'s'} pasada${n==1?'':'s'} al ${a.split('-').reverse().join('/')} · ${t}.`)}
   catch(err){setStatus('No se pudieron pasar las comandas. Probá de nuevo.')}finally{$('#mok').disabled=false}});
 render();
-const saved=ls.get('barda-pin');if(saved){pin=saved;start()}
+ls.set('barda-pin',null);$('#lmail').value=ls.get('barda-mail')||'';try{ses=JSON.parse(ls.get('barda-ses')||'null')}catch(e){ses=null}if(ses)start();
+// vuelta del mail de confirmación
+if(/access_token=/.test(location.hash)){const h=new URLSearchParams(location.hash.slice(1));guardarSes({access_token:h.get('access_token'),refresh_token:h.get('refresh_token'),expires_in:+h.get('expires_in')||3600});history.replaceState(null,'',location.pathname);start()}
 }
 </script>
 </body>
