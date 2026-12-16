@@ -734,6 +734,7 @@ input,select,textarea{width:100%;min-height:44px;border:2px solid var(--line);bo
 .bar:last-child{border:0}.bar i{display:block;height:14px;border-radius:4px;background:var(--or)}.bar i.g{background:var(--g)}.bar em{font-style:normal;font-family:'Barlow Condensed';font-weight:900;font-size:20px;text-align:right;white-space:nowrap}
 .bar small{display:block;color:var(--mut);font-weight:600;font-size:13px}
 .sk .big2{font-family:'Barlow Condensed';font-weight:900;font-size:44px;line-height:1}.sk.low{outline:4px solid #b3261e}.lowt{color:#b3261e;font-weight:800}
+.wa{background:#1f8f4e;color:#fff;border:0}
 .danger{background:#b3261e;color:#fff}
 .out{background:transparent;color:var(--ink);border:2px solid var(--line)}
 #login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
@@ -901,7 +902,7 @@ ${o.nota?`<div class="note">${esc(o.nota)}</div>`:''}
   $('#kpis').innerHTML=[['Comandas',L.length],['Platos (bandejas)',pl],['Bowls',bw],['Sorrentinos',so],['Ventas',money(ven),1],['Falta cobrar',money(deb)]].map(([a,b,c])=>`<div class="kpi ${c?'acc':''}"><span>${a}</span><b>${b}</b></div>`).join('');
   const ks=Object.keys(agg).sort();
   $('#armar').innerHTML=ks.length?ks.map(k=>{const[p,...r]=k.split(' · ');return `<div class="prow"><b>${agg[k]}</b><div>${esc(p)}${r.length?`<small>${esc(r.join(' · '))}</small>`:''}</div></div>`}).join(''):`<div class="empty">Sin pedidos: nada que armar.</div>`;
-  $('#reparto').innerHTML=L.length?L.map(o=>`<article class="card"><div class="ch"><div class="num">${esc(o.num)}</div><div class="who"><b>${esc(o.cliente)}</b><small>${esc(o.dir||'Sin dirección')}</small><small>${esc(o.tel||'')}</small></div><div class="tot">${o.cobrado?'<span style="font-size:18px">Cobrado</span>':'Cobrar '+money(o.total)}</div></div><div class="note" style="color:var(--ink);font-weight:600">${itemsTxt(o).map(esc).join(' · ')}</div>${o.nota?`<div class="note">${esc(o.nota)}</div>`:''}<div class="note">${esc(o.estado)}</div></article>`).join(''):`<div class="empty">Sin pedidos para repartir.</div>`;
+  $('#reparto').innerHTML=L.length?L.map(o=>`<article class="card"><div class="ch"><div class="num">${esc(o.num)}</div><div class="who"><b>${esc(o.cliente)}</b><small>${esc(o.dir||'Sin dirección')}</small><small>${esc(o.tel||'')}</small></div><div class="tot">${o.cobrado?'<span style="font-size:18px">Cobrado</span>':'Cobrar '+money(o.total)}</div></div><div class="note" style="color:var(--ink);font-weight:600">${itemsTxt(o).map(esc).join(' · ')}</div>${o.nota?`<div class="note">${esc(o.nota)}</div>`:''}<div class="note">${esc(o.estado)}</div>${waNum(o.tel)?`<div class="row" style="margin-top:8px"><button class="pill wa" data-w="camino" data-id="${esc(o.id)}">WhatsApp: en camino</button><button class="pill wa" data-w="llegue" data-id="${esc(o.id)}">WhatsApp: llegué</button></div>`:'<div class="note">Sin teléfono: no se puede avisar por WhatsApp.</div>'}</article>`).join(''):`<div class="empty">Sin pedidos para repartir.</div>`;
   const ops=new Set();docs.forEach(o=>(o.items||[]).forEach(i=>i.op&&ops.add(i.op)));$('#ops').innerHTML=[...ops].map(v=>`<option value="${esc(v)}">`).join('');
 }
 
@@ -1077,6 +1078,15 @@ $('#glist').addEventListener('click',async e=>{const b=e.target.closest('button[
   if(b.dataset.a==='ver'){$('#ftt').textContent=g.sub+' · '+money(g.monto);$('#fimg').innerHTML='<div class="note">Cargando…</div>';$('#dfoto').showModal();
     try{const f=await rpc('barda_gasto_foto',{p_id:g.id});$('#fimg').innerHTML=f&&f.startsWith('data:application/pdf')?`<a href="${esc(f)}" download="ticket.pdf" class="add" style="display:block;text-align:center;padding:14px;border-radius:10px;text-decoration:none">ABRIR PDF</a>`:`<img src="${esc(f)}" alt="Ticket" style="max-width:100%;border-radius:10px">`}catch(err){$('#fimg').innerHTML='<div class="note">No se pudo cargar el ticket.</div>'}}});
 $('#fcl').onclick=()=>$('#dfoto').close();
+// ---------- WhatsApp
+function waNum(t){let d=String(t||'').replace(/\D/g,'');if(d.length<7)return '';if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('54')){d=d.slice(2);if(d.startsWith('9'))d=d.slice(1)}if(d.startsWith('0'))d=d.slice(1);
+  d=d.replace(/^(\d{2,4})15(\d{6,8})$/,'$1$2');if(d.length===7)d='299'+d;return d.length===10?'549'+d:''}
+$('#reparto').addEventListener('click',async e=>{const b=e.target.closest('button[data-w]');if(!b)return;const o=docs.find(d=>d.id===b.dataset.id);if(!o)return;
+  const nom=(o.cliente||'').split(' ')[0];const it=itemsTxt(o).join(', ');
+  const cobro=o.cobrado?'Ya está pago, gracias.':`Total a pagar: ${money(o.total)}${o.pago==='Efectivo'?' en efectivo':' por transferencia'}.`;
+  const txt=b.dataset.w==='camino'?`¡Hola ${nom}! Tu pedido de Barda ya está en camino 🛵\n${it}\n${cobro}`:`¡Hola ${nom}! Estoy en la puerta con tu pedido de Barda 🛎️\n${cobro}`;
+  window.open('https://wa.me/'+waNum(o.tel)+'?text='+encodeURIComponent(txt),'_blank');
+  if(b.dataset.w==='camino'&&o.estado!=='En camino'&&o.estado!=='Entregado'){o.estado='En camino';render();try{await rpc('barda_guardar',{p:{id:o.id,estado:'En camino'}})}catch(err){}}});
 function start(){loadCli();$('#login').style.display='none';clearInterval(poll);load();poll=setInterval(()=>{if(!document.hidden&&!$('#dlg').open)load(true)},10000)}
 function logout(msg){clearInterval(poll);pin='';ls.set('barda-pin',null);docs=[];render();$('#login').style.display='flex';$('#lerr').textContent=msg||'';$('#pin').value=''}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&pin)load(true)});
